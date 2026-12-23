@@ -2,7 +2,8 @@
 
 Needs the instance files: run scripts/fetch_wcvrptw.py first (they are not redistributed).
 Each (instance, seed) run is written to results/routing/runs/ as soon as it finishes, then
-results/routing_benchmark.json is rebuilt from all run files.
+results/routing_benchmark.json is rebuilt from all run files. A trial with another --iters goes to
+artifacts/routing_runs/ and leaves the committed results alone.
 
 usage: python scripts/run_routing_benchmark.py [--instances 102 277] [--seeds 1 2 3]
        [--iters N] [--workers 4] [--summary-only]
@@ -28,7 +29,7 @@ DEFAULT_ITERS = 10000
 SEEDS = [1, 2, 3]
 
 
-def run_one(name: str, seed: int, iters: int) -> dict:
+def run_one(name: str, seed: int, iters: int, out_dir: Path = RUNS) -> dict:
     from wastecollect.routing.alns import solve
     from wastecollect.routing.checker import evaluate
     from wastecollect.routing.instance import parse_kim
@@ -45,7 +46,7 @@ def run_one(name: str, seed: int, iters: int) -> dict:
         "history": info["history"], "destroy_usage": info["destroy_usage"], "repair_usage": info["repair_usage"],
         "routes_stop_ids": [[ids[v] for v in r] for r in best.as_lists()],
     }
-    write_json(RUNS / f"{name}_s{seed}.json", out)
+    write_json(out_dir / f"{name}_s{seed}.json", out)
     return out
 
 
@@ -148,20 +149,25 @@ def main(argv=None) -> int:
     ap.add_argument("--summary-only", action="store_true")
     ap.add_argument("--skip-existing", action="store_true", help="keep run files already written (continue an interrupted run)")
     args = ap.parse_args(argv)
+    trial = args.iters != DEFAULT_ITERS
+    out_dir = ROOT / "artifacts" / "routing_runs" if trial else RUNS
     if not args.summary_only:
         missing = [n for n in args.instances if not (DATA / f"{n}_stop.txt").exists()]
         if missing:
             print("missing instance files; run scripts/fetch_wcvrptw.py first:", missing)
             return 2
         jobs = [(n, s) for n in sorted(args.instances, key=int, reverse=True) for s in args.seeds
-                if not (args.skip_existing and (RUNS / f"{n}_s{s}.json").exists()
-                        and read_json(RUNS / f"{n}_s{s}.json").get("iters") == args.iters)]
+                if not (args.skip_existing and (out_dir / f"{n}_s{s}.json").exists()
+                        and read_json(out_dir / f"{n}_s{s}.json").get("iters") == args.iters)]
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
-            futs = {ex.submit(run_one, n, s, args.iters): (n, s) for n, s in jobs}
+            futs = {ex.submit(run_one, n, s, args.iters, out_dir): (n, s) for n, s in jobs}
             for f in as_completed(futs):
                 r = f.result()
                 print(f"{r['instance']:>5} seed {r['seed']}: {r['distance']:.2f} mi, {r['n_routes']} routes, "
                       f"feasible={r['feasible']}, {r['seconds']:.0f}s", flush=True)
+    if trial and not args.summary_only:
+        print(f"trial with {args.iters} iterations: runs in {out_dir.relative_to(ROOT)}, committed results untouched")
+        return 0
     s = summarise()
     for row in s["rows"]:
         print(f"{row['instance']:>5} best {row['best']:.2f} mean {row['mean']:.2f} ref {row['reference']:.2f} "

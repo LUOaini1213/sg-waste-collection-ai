@@ -1,0 +1,80 @@
+{
+ "method": "alternating single inferences, order swapped every pair; medians per round",
+ "rounds": 10,
+ "pairs_per_round": 200,
+ "onnxruntime": "1.32.0",
+ "cpu": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+ "edge_hardware_tested": false,
+ "models_sha256": {
+  "fp32": "48c2f3e567bdc151e1a66bd636b2c71a03b33d178358807283c9dcf2cbfb9847",
+  "int8": "53bb5d65683e0bb93def7a9d6e7945505f46d7037681a9dea60efbbe1a5bb092"
+ },
+ "threads": {
+  "1": {
+   "fp32_p50_ms": 1.712975,
+   "int8_p50_ms": 1.858025,
+   "speedup_median": 0.918482,
+   "speedup_min": 0.90906,
+   "speedup_max": 0.922228,
+   "round_p50_ms": {
+    "fp32": [
+     1.70565,
+     1.71435,
+     1.7171,
+     1.71365,
+     1.6967,
+     1.697,
+     1.7084,
+     1.7221,
+     1.7203,
+     1.7123
+    ],
+    "int8": [
+     1.8543,
+     1.88585,
+     1.87335,
+     1.85935,
+     1.84775,
+     1.84715,
+     1.8543,
+     1.88995,
+     1.88845,
+     1.8567
+    ]
+   }
+  },
+  "4": {
+   "fp32_p50_ms": 1.2924,
+   "int8_p50_ms": 2.04275,
+   "speedup_median": 0.632446,
+   "speedup_min": 0.623521,
+   "speedup_max": 0.640745,
+   "round_p50_ms": {
+    "fp32": [
+     1.27495,
+     1.3006,
+     1.2687,
+     1.27535,
+     1.2637,
+     1.2874,
+     1.30225,
+     1.2979,
+     1.2974,
+     1.3021
+    ],
+    "int8": [
+     2.0401,
+     2.05485,
+     2.0098,
+     2.0454,
+     1.99615,
+     2.0495,
+     2.0324,
+     2.0538,
+     2.0312,
+     2.0531
+    ]
+   }
+  }
+ }
+}

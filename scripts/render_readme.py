@@ -132,19 +132,33 @@ def block_casestudy() -> str:
     return "\n".join(out)
 
 
+def speed_verdict(lat: dict) -> str:
+    """Compare every round with both thread counts; a mixed outcome is not told as a win."""
+    r = lat["threads"].values()
+    if all(x["speedup_min"] > 1.0 for x in r):
+        return "INT8 is faster"
+    if all(x["speedup_max"] < 1.0 for x in r):
+        return "INT8 is slower"
+    return "No consistent speed-up from INT8"
+
+
 def block_edge() -> str:
     e = load("edge_model.json")
     t = load("edge_training.json")
     s = e["selection_on_validation"]
     label = {"fp32": "FP32", "int8_full": "INT8, every operator (not committed)", "int8": "INT8, mixed precision (committed)"}
-    out = ["| Model | Test accuracy | Macro F1 | File size | p50 / p95 latency, 1 thread | p50 / p95 latency, 4 threads |", "|---|---|---|---|---|---|"]
+    lat = load("edge_latency.json")
+    l1, l4 = lat["threads"]["1"], lat["threads"]["4"]
+    out = ["| Model | Test accuracy | Macro F1 | File size | p50 latency, 1 thread | p50 latency, 4 threads |", "|---|---|---|---|---|---|"]
     for k in ("fp32", "int8_full", "int8"):
         m = e["models"][k]
-        out.append(f"| {label[k]} | {m['accuracy']:.1%} | {m['macro_f1']:.3f} | {m['bytes'] / 1e6:.2f} MB | "
-                   f"{m['latency_1_thread']['p50_ms']:.1f} / {m['latency_1_thread']['p95_ms']:.1f} ms | "
-                   f"{m['latency_4_threads']['p50_ms']:.1f} / {m['latency_4_threads']['p95_ms']:.1f} ms |")
+        ms = [f"{x[f'{k}_p50_ms']:.2f} ms" if f"{k}_p50_ms" in x else "not re-measured" for x in (l1, l4)]
+        out.append(f"| {label[k]} | {m['accuracy']:.1%} | {m['macro_f1']:.3f} | {m['bytes'] / 1e6:.2f} MB | {ms[0]} | {ms[1]} |")
     f, q, full = e["models"]["fp32"], e["models"]["int8"], e["models"]["int8_full"]
-    speed = f["latency_1_thread"]["p50_ms"] / q["latency_1_thread"]["p50_ms"]
+    # quantize_edge_model.py overwrites the unpaired timing, so say this only while the file still shows a speed-up
+    t1, t2 = f["latency_1_thread"]["p50_ms"], q["latency_1_thread"]["p50_ms"]
+    first = (f" The first measurement timed one model after the other and gave {t1:.1f} ms against {t2:.1f} ms with one thread "
+             "(kept in `results/edge_model.json`); that speed-up did not reproduce.") if t1 > t2 and l1["speedup_max"] < 1.0 else ""
     out += ["", f"{e['test_images']} test images; calibration on {e['calibration_images']} training images; every choice below was made on the "
             f"{e['validation_images']} validation images (FP32 validation accuracy {s['fp32']:.1%}).", "",
             "- **Quantising every operator fails.** Validation accuracy "
@@ -155,12 +169,14 @@ def block_edge() -> str:
             + f"; every other block stays at {min(v for b, v in s['block_scan'].items() if b not in s['sensitive_blocks']):.1%} or above.",
             f"- **Mixed precision.** Keeping {', '.join(s['sensitive_blocks'])} and the activation operators in FP32 and quantising "
             f"{s['weight_nodes_quantised']} of {s['weight_nodes_total']} convolution / linear nodes gives {s['mixed_int8']:.1%} on validation and "
-            f"{q['accuracy']:.1%} on test ({(q['accuracy'] - f['accuracy']) * 100:+.1f} points against FP32), a file {f['bytes'] / q['bytes']:.1f}x smaller, "
-            f"and {'no speed-up' if speed < 1.05 else f'a {speed:.2f}x speed-up'} on this CPU (p50 {f['latency_1_thread']['p50_ms']:.1f} ms FP32 vs "
-            f"{q['latency_1_thread']['p50_ms']:.1f} ms with one thread; with four threads {f['latency_4_threads']['p50_ms']:.1f} ms vs {q['latency_4_threads']['p50_ms']:.1f} ms). The two models agree on {e['int8_fp32_prediction_agreement']:.1%} of test images.",
+            f"{q['accuracy']:.1%} on test ({(q['accuracy'] - f['accuracy']) * 100:+.1f} points against FP32), and a file {f['bytes'] / q['bytes']:.1f}x smaller. "
+            f"The two models agree on {e['int8_fp32_prediction_agreement']:.1%} of test images.",
+            f"- **{speed_verdict(lat)} on this CPU.** FP32 time divided by INT8 time is {l1['speedup_median']:.2f} with one thread (rounds "
+            f"{l1['speedup_min']:.2f}-{l1['speedup_max']:.2f}) and {l4['speedup_median']:.2f} with four ({l4['speedup_min']:.2f}-{l4['speedup_max']:.2f}); below 1 means INT8 is slower. "
+            f"The two models alternate, one inference each (`scripts/measure_edge_latency.py`).{first}",
             "", "Per-class recall on test (FP32 / mixed INT8): "
             + ", ".join(f"{c} {f['per_class_recall'][c]:.2f} / {q['per_class_recall'][c]:.2f}" for c in e["classes"]) + ".",
-            f"Latency: ONNX Runtime {e['onnxruntime']}, CPU execution provider, batch 1, best of three rounds of 300 runs, on {e['cpu']} "
+            f"Latency: ONNX Runtime {lat['onnxruntime']}, CPU execution provider, batch 1, median of {lat['rounds']} rounds of {lat['pairs_per_round']} alternating pairs, on {lat['cpu']} "
             "(a laptop; **not measured on edge hardware**, where integer kernels may behave differently). "
             f"Training: {t['epochs']} epochs, {t['train_seconds'] / 60:.0f} min wall time on a {t['device']} shared with other jobs; "
             f"best validation accuracy {t['best_val_acc']:.1%} at epoch {t['best_epoch']}."]
@@ -184,6 +200,10 @@ def block_findings() -> str:
     ch = b["change_vs_fixed_pct"]["forecast"]
     town = c["scenarios"]["facility_in_town"]["change_vs_fixed_pct"]["forecast"]
     nbins = json.loads((ROOT / "data" / "inputs" / "sg_casestudy_meta.json").read_text(encoding="utf-8"))["bins_after_dedup"]
+    low, high = (c["scenarios"][s]["change_vs_fixed_pct"]["forecast"] for s in ("low_fill_rate", "high_fill_rate"))
+    rates = [c["scenarios"][s]["config"]["base_rate"] for s in ("low_fill_rate", "base", "high_fill_rate")]
+    lat = load("edge_latency.json")
+    gaps5 = [x["gap_best_pct"] for x in last5]
     if ch["lifts"] < -5 and ch["km"] > -1:
         verdict = "Under these assumptions collecting when needed saves handling, not distance."
     elif ch["km"] <= -1:
@@ -194,16 +214,19 @@ def block_findings() -> str:
     return "\n".join([
         f"- **Routing.** ALNS with unloading trips and a driver break on the ten Kim et al. (2006) instances: best of {len(r['rows'][0]['seeds'])} seeds is "
         f"{pct(avg(first5, 'gap_best_pct'), 1)} from the lowest published value on the five instances below 1,000 stops and {pct(avg(last5, 'gap_best_pct'), 1)} on the five larger ones "
-        f"({pct(avg(r['rows'], 'gap_vs_kim2006_pct'), 1)} against the original 2006 results). It is not state of the art.",
+        f"(from {pct(min(gaps5), 1)} to {pct(max(gaps5), 1)} per instance; {pct(avg(r['rows'], 'gap_vs_kim2006_pct'), 1)} against the original 2006 results). It is not state of the art.",
         f"- **Forecasting.** On {f['n_bins']} real smart bins, LightGBM has an MAE of {o['lightgbm']['mae']:.1f} points of fill level against {o[f['best_baseline']]['mae']:.1f} for the best baseline "
-        f"({METHOD[f['best_baseline']].lower()}) and {o['persistence']['mae']:.1f} for the last value.",
-        f"- **Singapore case study (simulation).** For the {nbins} recycling bins of Bishan's HDB estates, forecast-based collection changes bin lifts by {pct(ch['lifts'], 0)}, "
-        f"crew hours by {pct(ch['work_hours'], 0)}, overflow bin-days by {pct(ch['overflow_bin_days'], 0)} and truck km by {pct(ch['km'], 1)} against the three-times-a-week schedule "
-        f"(truck km {pct(town['km'], 0)} when depot and unloading point are in town). {verdict}",
-        f"- **Edge classifier.** MobileNetV3-Small on TrashNet: {fp['accuracy']:.1%} test accuracy in FP32. Static INT8 quantisation of the whole network "
+        f"({METHOD[f['best_baseline']].lower()}) and {o['persistence']['mae']:.1f} for the last value. "
+        f"It finds {o['lightgbm']['full_recall']:.0%} of the forecast windows that end at least 80 % full; that baseline finds {o[f['best_baseline']]['full_recall']:.0%}.",
+        f"- **Singapore case study (simulation).** For the {nbins} recycling bins of Bishan's HDB estates, forecast-based collection (with the 14-day mean rate, not LightGBM) changes bin lifts by {pct(ch['lifts'], 0)}, "
+        f"crew hours by {pct(ch['work_hours'], 0)}, overflow bin-days by {pct(ch['overflow_bin_days'], 1)} and truck km by {pct(ch['km'], 1)} against the three-times-a-week schedule "
+        f"(truck km {pct(town['km'], 0)} when depot and unloading point are in town). {verdict} "
+        f"The result hangs on the assumed fill rate of {rates[1]:.2f} bin volumes a day: at {rates[0]:.2f} crew hours change by {pct(low['work_hours'], 0)} and overflow by {pct(low['overflow_bin_days'], 0)}, "
+        f"at {rates[2]:.2f} by {pct(high['work_hours'], 1)} and {pct(high['overflow_bin_days'], 0)}.",
+        f"- **Edge classifier.** MobileNetV3-Small on TrashNet: {fp['accuracy']:.1%} test accuracy in FP32 (random split made here; some objects appear in both training and test photographs). Static INT8 quantisation of the whole network "
         f"collapses to {e['models']['int8_full']['accuracy']:.1%}; a mixed-precision model ({len(e['selection_on_validation']['sensitive_blocks'])} sensitive blocks kept in FP32) reaches {q['accuracy']:.1%} at "
-        f"{fp['bytes'] / 1e6:.1f} MB -> {q['bytes'] / 1e6:.1f} MB, with CPU p50 latency {fp['latency_1_thread']['p50_ms']:.1f} -> {q['latency_1_thread']['p50_ms']:.1f} ms "
-        "(laptop CPU, 1 thread; no edge device was used).",
+        f"{fp['bytes'] / 1e6:.1f} MB -> {q['bytes'] / 1e6:.1f} MB. {speed_verdict(lat)}: p50 {lat['threads']['1']['fp32_p50_ms']:.2f} -> {lat['threads']['1']['int8_p50_ms']:.2f} ms with one thread, "
+        f"{lat['threads']['4']['fp32_p50_ms']:.2f} -> {lat['threads']['4']['int8_p50_ms']:.2f} ms with four (laptop CPU; no edge device was used).",
     ])
 
 
@@ -220,6 +243,10 @@ def block_inputs() -> str:
             n += 1
             stale += int(row["stale"])
             coll += int(row["coll"])
+    with open(inp / "sg_casestudy_nodes.csv", encoding="utf-8") as fh:
+        matched = [int(x["dwelling_units"]) for x in csv.DictReader(fh) if x["kind"] == "bin" and x["units_source"].startswith("HDB")]
+    if len(matched) != meta["bins_matched_to_hdb_block"]:
+        raise SystemExit("sg_casestudy_nodes.csv and sg_casestudy_meta.json disagree on the matched bins")
     types = {}
     for b in bins:
         types[b["waste_type"]] = types.get(b["waste_type"], 0) + 1
@@ -229,8 +256,8 @@ def block_inputs() -> str:
         "Committed inputs (`data/inputs/`):", "",
         f"- Trnava smart bins: {len(bins)} bins ({', '.join(f'{v} {k}' for k, v in sorted(types.items()))}), {len(days)} days "
         f"({min(days)} to {max(days)}), {n:,} bin-days, {coll:,} logged collections, {100 * stale / n:.1f} % of bin-days flagged as stale.",
-        f"- Bishan case study: {meta['bins_after_dedup']} recycling bins in HDB estates, {meta['bins_matched_to_hdb_block']} matched to an HDB block "
-        f"({meta['town_bins_dwelling_units_total']:,} dwelling units in total), a {meta['bins_after_dedup'] + 2} x {meta['bins_after_dedup'] + 2} road distance and "
+        f"- Bishan case study: {meta['bins_after_dedup']} recycling bins in HDB estates, {len(matched)} matched to an HDB block "
+        f"({sum(matched):,} dwelling units; the other {meta['bins_after_dedup'] - len(matched)} get the median of the matched bins), a {meta['bins_after_dedup'] + 2} x {meta['bins_after_dedup'] + 2} road distance and "
         f"travel-time matrix from an OSM graph of {meta['road_graph']['nodes']:,} nodes; bins snapped to the road network at {meta['mean_snap_m']:.0f} m on average.",
         f"- TrashNet split: {len(split):,} file names ({sum(r['split'] == 'train' for r in split):,} train, {sum(r['split'] == 'val' for r in split)} validation, {sum(r['split'] == 'test' for r in split)} test).",
         "- Published reference distances for the routing benchmark, cited Singapore facts (`sg_facts.json`).",

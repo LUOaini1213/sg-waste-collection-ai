@@ -192,17 +192,18 @@ def build(root: Path, kpi: dict) -> str:
     em = res / "edge_model.json"
     if em.exists():
         e = json.loads(em.read_text(encoding="utf-8"))
+        lat = json.loads((res / "edge_latency.json").read_text(encoding="utf-8"))
         rows = []
         for name, lab in (("fp32", "FP32"), ("int8_full", "INT8, every operator"), ("int8", "INT8, mixed precision")):
             m = e["models"][name]
             rows.append({"model": lab, "accuracy": m["accuracy"], "macro F1": m["macro_f1"], "size (MB)": m["bytes"] / 1e6,
-                         "p50 ms (1 thread)": m["latency_1_thread"]["p50_ms"], "p95 ms (1 thread)": m["latency_1_thread"]["p95_ms"],
-                         "p50 ms (4 threads)": m["latency_4_threads"]["p50_ms"]})
+                         "p50 ms (1 thread)": lat["threads"]["1"].get(f"{name}_p50_ms"),
+                         "p50 ms (4 threads)": lat["threads"]["4"].get(f"{name}_p50_ms")})
         parts.append("<h2>Waste-image classifier, FP32 vs INT8</h2>")
         parts.append('<div class="card">' + _table(pd.DataFrame(rows), {"accuracy": "{:.1%}", "macro F1": "{:.3f}", "size (MB)": "{:.2f}",
-                     "p50 ms (1 thread)": "{:.2f}", "p95 ms (1 thread)": "{:.2f}", "p50 ms (4 threads)": "{:.2f}"}) + "</div>")
-        parts.append(f'<p class="note">TrashNet test split ({e["test_images"]} images). Latency measured with ONNX Runtime '
-                     f'{html.escape(e["onnxruntime"])} on {html.escape(e["cpu"])}; not measured on edge hardware.</p>')
+                     "p50 ms (1 thread)": "{:.2f}", "p50 ms (4 threads)": "{:.2f}"}) + "</div>")
+        parts.append(f'<p class="note">TrashNet test split ({e["test_images"]} images). Latency of the two committed models, alternating, with ONNX Runtime '
+                     f'{html.escape(lat["onnxruntime"])} on {html.escape(lat["cpu"])}; not measured on edge hardware.</p>')
     body = "\n".join(parts)
     return f"""<!doctype html>
 <html lang="en">

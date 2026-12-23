@@ -29,6 +29,11 @@ def test_readme_blocks_are_generated_from_results():
     assert render_readme.render(text) == text, "run python scripts/render_readme.py"
     for name in render_readme.BLOCKS:
         assert f"<!-- BEGIN:{name} -->" in text and f"<!-- END:{name} -->" in text
+    # a speed-up is only claimed when every round shows it with both thread counts
+    rounds = lambda *r: {"threads": {str(k): {"speedup_min": a, "speedup_max": b} for k, (a, b) in enumerate(r)}}  # noqa: E731
+    assert render_readme.speed_verdict(rounds((1.1, 1.3), (1.2, 1.4))) == "INT8 is faster"
+    assert render_readme.speed_verdict(rounds((1.1, 1.3), (0.6, 0.7))) == "No consistent speed-up from INT8"
+    assert render_readme.speed_verdict(rounds((0.9, 0.95), (0.6, 0.7))) == "INT8 is slower"
 
 
 def test_readme_provenance_table_labels_every_input():
