@@ -1,7 +1,7 @@
 {
- "tests_collected": 71,
- "mutations": 58,
- "killed": 58,
+ "tests_collected": 85,
+ "mutations": 61,
+ "killed": 61,
  "survived": [],
  "invalid": [],
  "control": "survived",
@@ -527,6 +527,33 @@
    "status": "killed",
    "pytest_exit": 1,
    "last_line": "FAILED tests/test_repo.py::test_sha256_lf_ignores_crlf"
+  },
+  {
+   "id": 59,
+   "file": "wastecollect/edge/config.py",
+   "defect": "edge: extra key in the training report",
+   "tests": "tests/test_edge_train.py",
+   "status": "killed",
+   "pytest_exit": 1,
+   "last_line": "FAILED tests/test_edge_train.py::test_config_defaults_match_committed_report"
+  },
+  {
+   "id": 60,
+   "file": "wastecollect/edge/config.py",
+   "defect": "edge: optimiser description ignores the configured weight decay",
+   "tests": "tests/test_edge_train.py",
+   "status": "killed",
+   "pytest_exit": 1,
+   "last_line": "FAILED tests/test_edge_train.py::test_optimizer_description_follows_the_values"
+  },
+  {
+   "id": 61,
+   "file": "wastecollect/edge/evaluate.py",
+   "defect": "edge: precision reported as recall",
+   "tests": "tests/test_edge_train.py",
+   "status": "killed",
+   "pytest_exit": 1,
+   "last_line": "FAILED tests/test_edge_train.py::test_summarise_reproduces_the_committed_metric_block"
   }
  ]
 }

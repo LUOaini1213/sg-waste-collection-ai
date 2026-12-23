@@ -274,6 +274,23 @@ Per-class recall on test (FP32 / mixed INT8): cardboard 0.94 / 0.96, glass 0.91 
 Latency: ONNX Runtime 1.32.0, CPU execution provider, batch 1, best of three rounds of 300 runs, on 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz (a laptop; **not measured on edge hardware**, where integer kernels may behave differently). Training: 25 epochs, 80 min wall time on a NVIDIA GeForce GTX 1650 shared with other jobs; best validation accuracy 94.5% at epoch 18.
 <!-- END:edge -->
 
+**Code layout.** The CV pipeline follows the same split as the routing and forecast
+modules: reusable logic lives in `wastecollect/edge/`, scripts are thin CLI entry points.
+
+| Stage | Module | What it owns |
+|---|---|---|
+| Dataset read & preprocessing | `edge/data.py` | fixed class order, stratified 70/13/17 split, PIL preprocessing that mirrors the torchvision eval transform, macro F1 and confusion matrix |
+| Training configuration | `edge/config.py` | frozen `TrainConfig` dataclass: hyper-parameters, weights, paths; `to_record` is the configuration part of `results/edge_training.json` |
+| Model training & validation | `edge/train.py` | `build_model`, `build_optimizer`, train loop, best-epoch selection, ONNX export; torch is not needed to import it |
+| Evaluation metrics | `edge/evaluate.py` | `summarise`: the metric block of `results/edge_model.json` (accuracy, macro F1, per-class recall, confusion matrix); numpy only |
+| Result persistence | `edge/report.py` | `write_split_table`, `write_training_report`, `write_evaluation_report` via `wastecollect.io` (LF endings, fixed rounding) |
+
+`scripts/train_edge_model.py` now only parses flags, builds `TrainConfig`, writes the split
+and calls `edge.train.train`; `scripts/quantize_edge_model.py` takes its metrics from
+`edge/evaluate.py`. `tests/test_edge_train.py` checks these modules on synthetic data. Its two
+training tests need torch: they skip without it and run in the `edge-train` CI job, on random
+images and an untrained network. The commands are under [Reproduce](#reproduce).
+
 ![FP32 vs INT8](figures/edge_fp32_vs_int8.png)
 
 TrashNet images are clean studio-like photographs; accuracy on items inside a real bin or on a
@@ -351,7 +368,7 @@ outputs can differ slightly between CPU instruction sets.
 ## Tests
 
 <!-- BEGIN:tests -->
-`python -m pytest -q` collects 71 tests. Mutation testing (`python scripts/mutation_test.py`): 58/58 planted defects killed.
+`python -m pytest -q` collects 85 tests. Mutation testing (`python scripts/mutation_test.py`): 61/61 planted defects killed.
 <!-- END:tests -->
 
 The tests are offline: hand-worked routes (capacity, time windows, unloading, break placement),
@@ -360,11 +377,12 @@ insertion move, MIP optima re-checked and matched, hand-worked forecast metrics 
 a hand-worked toy town for the simulator, hand-computed KPI SQL results, preprocessing and
 metric checks for the classifier, reduced re-runs of parts 1 to 3 compared with committed
 results, and the ONNX models against stored outputs. CI (`.github/workflows/tests.yml`) runs them
-on Ubuntu with Python 3.11.
+on Ubuntu with Python 3.11; a second job installs CPU torch for the two training tests.
 
 Mutation testing plants one defect at a time in the routing checker, the search-side checks,
 the parser, ALNS, the MIP, the forecast preparation and metrics, the simulator, the KPI SQL, the
-image preprocessing and the hashing helper, and requires a test to fail. The first full pass left
+image preprocessing, the edge configuration and metrics, and the hashing helper, and requires a
+test to fail. The first full pass left
 one survivor (a baseline that ignored the forecast horizon was hidden by clipping at 100 % in the
 test data); the test was strengthened and the report in `results/mutation_report.json` is from
 the final code. Mutations are hand-picked, so the score says the tests bite on those defects, not
