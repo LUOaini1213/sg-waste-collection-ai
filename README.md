@@ -274,6 +274,25 @@ Per-class recall on test (FP32 / mixed INT8): cardboard 0.94 / 0.96, glass 0.91 
 Latency: ONNX Runtime 1.32.0, CPU execution provider, batch 1, best of three rounds of 300 runs, on 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz (a laptop; **not measured on edge hardware**, where integer kernels may behave differently). Training: 25 epochs, 80 min wall time on a NVIDIA GeForce GTX 1650 shared with other jobs; best validation accuracy 94.5% at epoch 18.
 <!-- END:edge -->
 
+**Code layout.** The CV pipeline follows the same split as the routing and forecast
+modules: reusable logic lives in `wastecollect/edge/`, scripts are thin CLI entry points.
+
+| Stage | Module | What it owns |
+|---|---|---|
+| Dataset read & preprocessing | `edge/data.py` | fixed class order, stratified 70/13/17 split, PIL preprocessing that mirrors the torchvision eval transform |
+| Training configuration | `edge/config.py` | frozen `TrainConfig` dataclass: hyper-parameters, augmentation, split, model and reproduction note; one source for the report |
+| Model training & validation | `edge/train.py` | lazy torch imports, `build_model/build_optimizer`, train loop, best-epoch selection, ONNX export; torch is not needed to import it |
+| Evaluation metrics | `edge/evaluate.py` | accuracy, macro F1, per-class recall, top-k, confusion matrix; numpy only |
+| Result persistence | `edge/report.py` | `write_split_table`, `write_training_report`, `write_evaluation_report` via `wastecollect.io` (LF endings, fixed rounding) |
+
+`scripts/train_edge_model.py` now only parses flags, builds `TrainConfig`, writes the split
+and calls `edge.train.train`. `tests/test_edge_train.py` checks the six stages on synthetic
+tables and numpy arrays without downloading images or importing torch. Reproduction:
+`pip install -r requirements-edge.txt`, then `python scripts/fetch_trashnet.py &&
+python scripts/train_edge_model.py && python scripts/quantize_edge_model.py`. Training is
+seeded but not bit-reproducible on a GPU; the committed ONNX files and metrics recomputed
+from them are the reference.
+
 ![FP32 vs INT8](figures/edge_fp32_vs_int8.png)
 
 TrashNet images are clean studio-like photographs; accuracy on items inside a real bin or on a
