@@ -15,7 +15,8 @@ Steps
   4. Test accuracy, macro F1, file size and batch-1 latency (ONNX Runtime CPU execution provider
      on THIS machine, not an edge device; 20 warm-up runs, then three rounds of 300 timed runs,
      the round with the lowest median is reported; 1 and 4 intra-op threads) for FP32, the best
-     full-INT8 model and the mixed model.
+     full-INT8 model and the mixed model. These models are timed one after the other, so the latency
+     quoted in the README is the paired one of scripts/measure_edge_latency.py, run at the end.
 Calibration uses 300 training-split images (fixed selection).
 Writes models/trashnet_mnv3s_int8.onnx, results/edge_model.json,
 results/edge_reference_outputs.json (logits on fixed synthetic inputs, used by a test) and a figure.
@@ -216,15 +217,16 @@ def main() -> int:
     for name, path in (("fp32", FP32), ("int8", INT8)):
         ref[name] = {"sha256": sha256(path), "logits": predict(session(path, 1), Z).round(5).tolist()}
     write_json(ROOT / "results" / "edge_reference_outputs.json", ref)
-    figure(res)
+    import measure_edge_latency
+    measure_edge_latency.main([])     # paired timing of the two committed models, then the figure
     for name in ("fp32", "int8_full", "int8"):
         m = res["models"][name]
         print(name, f"acc {m['accuracy']:.4f} f1 {m['macro_f1']:.4f} size {m['bytes'] / 1e6:.2f} MB",
-              f"p50 {m['latency_1_thread']['p50_ms']:.2f} ms p95 {m['latency_1_thread']['p95_ms']:.2f} ms (1 thread)")
+              f"p50 {m['latency_1_thread']['p50_ms']:.2f} ms p95 {m['latency_1_thread']['p95_ms']:.2f} ms (1 thread, not paired)")
     return 0
 
 
-def figure(res: dict) -> None:
+def figure(res: dict, lat: dict) -> None:
     from wastecollect import plotstyle as ps
     import matplotlib.pyplot as plt
     ps.apply()
@@ -232,20 +234,19 @@ def figure(res: dict) -> None:
     col = {"fp32": ps.SERIES[0], "int8_full": ps.SERIES[1], "int8": ps.SERIES[2]}
     fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.0))
     for ax, (key, title, fmt) in zip(axes, [("accuracy", "Test accuracy", "{:.1%}"), ("bytes", "Model size (MB)", "{:.2f}"),
-                                            ("p50", "CPU latency p50, whisker to p95 (ms, 1 thread)", "{:.1f}")]):
-        for k, (name, _) in enumerate(names):
+                                            ("p50", "CPU latency p50 (ms, 1 thread)", "{:.2f}")]):
+        shown = [n for n in names if key != "p50" or f"{n[0]}_p50_ms" in lat["threads"]["1"]]
+        for k, (name, _) in enumerate(shown):
             m = res["models"][name]
             if key == "bytes":
                 v = m["bytes"] / 1e6
             elif key == "p50":
-                v = m["latency_1_thread"]["p50_ms"]
-                ax.errorbar(k, v, yerr=[[0], [m["latency_1_thread"]["p95_ms"] - v]], color=ps.INK2, capsize=3, lw=1)
+                v = lat["threads"]["1"][f"{name}_p50_ms"]
             else:
                 v = m[key]
             ax.bar(k, v, 0.6, color=col[name])
-            ax.text(k - 0.28 if key == "p50" else k, v, fmt.format(v), ha="left" if key == "p50" else "center", va="bottom",
-                    fontsize=8, color=ps.INK2)
-        ax.set_xticks(range(len(names)), [lab for _, lab in names], fontsize=8)
+            ax.text(k, v, fmt.format(v), ha="center", va="bottom", fontsize=8, color=ps.INK2)
+        ax.set_xticks(range(len(shown)), [lab for _, lab in shown], fontsize=8)
         ax.set_title(title, loc="left", fontsize=10)
     fig.suptitle("MobileNetV3-Small on TrashNet, ONNX Runtime on a laptop CPU (not edge hardware)", x=0.01, y=1.04,
                  ha="left", fontsize=11, fontweight="bold")

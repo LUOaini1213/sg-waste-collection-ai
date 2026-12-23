@@ -11,10 +11,10 @@ nothing here was measured on a real collection fleet.
 ## What was found
 
 <!-- BEGIN:findings -->
-- **Routing.** ALNS with unloading trips and a driver break on the ten Kim et al. (2006) instances: best of 3 seeds is +0.3 % from the lowest published value on the five instances below 1,000 stops and +4.2 % on the five larger ones (-14.8 % against the original 2006 results). It is not state of the art.
-- **Forecasting.** On 486 real smart bins, LightGBM has an MAE of 7.0 points of fill level against 8.4 for the best baseline (14-day mean fill rate) and 14.8 for the last value.
-- **Singapore case study (simulation).** For the 203 recycling bins of Bishan's HDB estates, forecast-based collection changes bin lifts by -39 %, crew hours by -24 %, overflow bin-days by +1 % and truck km by +2.4 % against the three-times-a-week schedule (truck km +26 % when depot and unloading point are in town). Under these assumptions collecting when needed saves handling, not distance.
-- **Edge classifier.** MobileNetV3-Small on TrashNet: 93.5% test accuracy in FP32. Static INT8 quantisation of the whole network collapses to 37.9%; a mixed-precision model (3 sensitive blocks kept in FP32) reaches 92.8% at 6.1 MB -> 1.8 MB, with CPU p50 latency 3.1 -> 2.3 ms (laptop CPU, 1 thread; no edge device was used).
+- **Routing.** ALNS with unloading trips and a driver break on the ten Kim et al. (2006) instances: best of 3 seeds is +0.3 % from the lowest published value on the five instances below 1,000 stops and +4.2 % on the five larger ones (from -4.9 % to +14.5 % per instance; -14.8 % against the original 2006 results). It is not state of the art.
+- **Forecasting.** On 486 real smart bins, LightGBM has an MAE of 7.0 points of fill level against 8.4 for the best baseline (14-day mean fill rate) and 14.8 for the last value. It finds 62% of the forecast windows that end at least 80 % full; that baseline finds 70%.
+- **Singapore case study (simulation).** For the 203 recycling bins of Bishan's HDB estates, forecast-based collection (with the 14-day mean rate, not LightGBM) changes bin lifts by -39 %, crew hours by -24 %, overflow bin-days by +0.5 % and truck km by +2.4 % against the three-times-a-week schedule (truck km +26 % when depot and unloading point are in town). Under these assumptions collecting when needed saves handling, not distance. The result hangs on the assumed fill rate of 0.20 bin volumes a day: at 0.15 crew hours change by -36 % and overflow by +80 %, at 0.30 by +0.4 % and -43 %.
+- **Edge classifier.** MobileNetV3-Small on TrashNet: 93.5% test accuracy in FP32. Static INT8 quantisation of the whole network collapses to 37.9%; a mixed-precision model (3 sensitive blocks kept in FP32) reaches 92.8% at 6.1 MB -> 1.8 MB. INT8 is slower: p50 1.71 -> 1.86 ms with one thread, 1.29 -> 2.04 ms with four (laptop CPU; no edge device was used).
 <!-- END:findings -->
 
 Every number in the generated blocks of this README comes from `results/*.json`
@@ -27,14 +27,14 @@ Every number in the generated blocks of this README comes from `results/*.json`
 | 1. Routing with intermediate facilities, time windows and a driver break; ALNS vs published values; exact MIP on small cases | `wastecollect/routing/`, `scripts/run_routing_benchmark.py`, `scripts/run_routing_mip.py` | `results/routing_benchmark.json`, `results/routing/runs/`, `results/routing_mip.json` |
 | 2. Fill-level forecasting, rolling-origin backtest | `wastecollect/forecast/`, `scripts/run_forecast.py` | `results/forecast_backtest.json` |
 | 3. Singapore case study: fixed schedule vs collect when needed | `wastecollect/casestudy/`, `scripts/run_casestudy.py` | `results/casestudy.json`, `results/casestudy_daily.csv` |
-| 4. Edge classifier: fine-tuning, ONNX, INT8 static quantisation, CPU latency | `wastecollect/edge/`, `scripts/train_edge_model.py`, `scripts/quantize_edge_model.py` | `models/*.onnx`, `results/edge_model.json`, `results/edge_training.json` |
+| 4. Edge classifier: fine-tuning, ONNX, INT8 static quantisation, CPU latency | `wastecollect/edge/`, `scripts/train_edge_model.py`, `scripts/quantize_edge_model.py` | `models/*.onnx`, `results/edge_model.json`, `results/edge_latency.json`, `results/edge_training.json` |
 | 5. KPI pipeline (DuckDB SQL) and dashboard (Plotly, no server) | `wastecollect/pipeline/kpi.sql`, `scripts/build_kpis.py` | `results/kpi/*.csv`, `dashboard/index.html` |
 
 <!-- BEGIN:inputs -->
 Committed inputs (`data/inputs/`):
 
 - Trnava smart bins: 490 bins (120 glass, 122 paper, 120 plastic, 123 residual, 5 unknown), 240 days (2026-03-18 to 2026-11-12), 117,491 bin-days, 19,115 logged collections, 8.9 % of bin-days flagged as stale.
-- Bishan case study: 203 recycling bins in HDB estates, 180 matched to an HDB block (16,799 dwelling units in total), a 205 x 205 road distance and travel-time matrix from an OSM graph of 86,286 nodes; bins snapped to the road network at 22 m on average.
+- Bishan case study: 203 recycling bins in HDB estates, 180 matched to an HDB block (14,902 dwelling units; the other 23 get the median of the matched bins), a 205 x 205 road distance and travel-time matrix from an OSM graph of 86,286 nodes; bins snapped to the road network at 22 m on average.
 - TrashNet split: 2,527 file names (1,769 train, 328 validation, 430 test).
 - Published reference distances for the routing benchmark, cited Singapore facts (`sg_facts.json`).
 <!-- END:inputs -->
@@ -235,8 +235,8 @@ laden); it scales with distance only and ignores idling, lifting and compaction.
 
 ![Bins](figures/casestudy_bins_map.png)
 
-**Reading the result.** In this model, collecting when needed saves bin lifts and crew time, not
-distance: the trucks still carry the same volume, so the number of trips to the distant unloading
+**Reading the result.** In this model, collecting when needed saves bin lifts and, except at the
+high fill rate, crew time, but not distance: the trucks still carry the same volume, so the number of trips to the distant unloading
 point barely changes, and the fixed schedule already serves two compact halves of the town while
 the demand-driven stops are scattered across all of it (with the unloading point in town the
 demand-driven policies drive clearly more). In the base scenario the reactive rule without a
@@ -258,23 +258,29 @@ network, a block-by-block sensitivity scan, and a mixed-precision model that lea
 blocks in FP32.
 
 <!-- BEGIN:edge -->
-| Model | Test accuracy | Macro F1 | File size | p50 / p95 latency, 1 thread | p50 / p95 latency, 4 threads |
+| Model | Test accuracy | Macro F1 | File size | p50 latency, 1 thread | p50 latency, 4 threads |
 |---|---|---|---|---|---|
-| FP32 | 93.5% | 0.923 | 6.11 MB | 3.1 / 4.8 ms | 1.8 / 10.7 ms |
-| INT8, every operator (not committed) | 37.9% | 0.316 | 1.87 MB | 3.0 / 4.7 ms | 2.5 / 3.2 ms |
-| INT8, mixed precision (committed) | 92.8% | 0.911 | 1.85 MB | 2.3 / 3.7 ms | 2.5 / 3.0 ms |
+| FP32 | 93.5% | 0.923 | 6.11 MB | 1.71 ms | 1.29 ms |
+| INT8, every operator (not committed) | 37.9% | 0.316 | 1.87 MB | not re-measured | not re-measured |
+| INT8, mixed precision (committed) | 92.8% | 0.911 | 1.85 MB | 1.86 ms | 2.04 ms |
 
 430 test images; calibration on 300 training images; every choice below was made on the 328 validation images (FP32 validation accuracy 94.5%).
 
 - **Quantising every operator fails.** Validation accuracy 30.5% (minmax), 39.9% (percentile), 30.5% (entropy); on the test split the best of these reaches 37.9%.
 - **Sensitivity scan.** Quantising the convolutions of one block at a time: features.0 27.1%, features.1 39.3%, features.2 70.1%; every other block stays at 93.6% or above.
-- **Mixed precision.** Keeping features.0, features.1, features.2 and the activation operators in FP32 and quantising 46 of 54 convolution / linear nodes gives 92.7% on validation and 92.8% on test (-0.7 points against FP32), a file 3.3x smaller, and a 1.36x speed-up on this CPU (p50 3.1 ms FP32 vs 2.3 ms with one thread; with four threads 1.8 ms vs 2.5 ms). The two models agree on 97.0% of test images.
+- **Mixed precision.** Keeping features.0, features.1, features.2 and the activation operators in FP32 and quantising 46 of 54 convolution / linear nodes gives 92.7% on validation and 92.8% on test (-0.7 points against FP32), and a file 3.3x smaller. The two models agree on 97.0% of test images.
+- **INT8 is slower on this CPU.** FP32 time divided by INT8 time is 0.92 with one thread (rounds 0.91-0.92) and 0.63 with four (0.62-0.64); below 1 means INT8 is slower. The two models alternate, one inference each (`scripts/measure_edge_latency.py`). The first measurement timed one model after the other and gave 3.1 ms against 2.3 ms with one thread (kept in `results/edge_model.json`); that speed-up did not reproduce.
 
 Per-class recall on test (FP32 / mixed INT8): cardboard 0.94 / 0.96, glass 0.91 / 0.88, metal 0.94 / 0.96, paper 0.96 / 0.94, plastic 0.96 / 0.95, trash 0.78 / 0.78.
-Latency: ONNX Runtime 1.32.0, CPU execution provider, batch 1, best of three rounds of 300 runs, on 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz (a laptop; **not measured on edge hardware**, where integer kernels may behave differently). Training: 25 epochs, 80 min wall time on a NVIDIA GeForce GTX 1650 shared with other jobs; best validation accuracy 94.5% at epoch 18.
+Latency: ONNX Runtime 1.32.0, CPU execution provider, batch 1, median of 10 rounds of 200 alternating pairs, on 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz (a laptop; **not measured on edge hardware**, where integer kernels may behave differently). Training: 25 epochs, 80 min wall time on a NVIDIA GeForce GTX 1650 shared with other jobs; best validation accuracy 94.5% at epoch 18.
 <!-- END:edge -->
 
 ![FP32 vs INT8](figures/edge_fp32_vs_int8.png)
+
+The split is random by image, not by object. TrashNet contains repeated photographs (three pairs
+of files are byte-identical, each pair filed under two different classes; one of them has one copy
+in train and one in test), and near-identical shots of the same object lie on both sides of the
+split, so the test accuracy is optimistic for unseen objects.
 
 TrashNet images are clean studio-like photographs; accuracy on items inside a real bin or on a
 conveyor would be lower and was not measured. Quantisation-aware training, which usually fixes
@@ -313,7 +319,7 @@ waste type, forecast and routing summaries), writes `results/kpi/*.csv` and rend
 | NEA / MSE statements and waste statistics | REAL | URLs and wording in `data/inputs/sg_facts.json`, accessed 2026-11-15. |
 | Waste images | REAL | TrashNet, Thung & Yang (2016), <https://github.com/garythung/trashnet> at commit `6fa2b87`, MIT licence, accessed 2026-11-15; fetched by script, not committed; the split list (file names) is committed. |
 | Pretrained weights | REAL | torchvision `MobileNet_V3_Small_Weights.IMAGENET1K_V1`. Licence terms of the ImageNet-trained weights: not verified. |
-| Latency | REAL | Measured on the development laptop's CPU. No edge device was used. |
+| Latency | REAL | Measured on the development laptop's CPU, re-measured with alternating runs on 2026-12-23 (`results/edge_latency.json`). No edge device was used. |
 
 ## Reproduce
 
@@ -383,8 +389,8 @@ that the code is free of others.
   no operator data, no traffic, no contamination, no side-loader bins, one town. Daily plans use
   the true amounts in the selected bins and a short ALNS budget. Results are relative comparisons
   under these assumptions, not predictions for Bishan.
-- **Edge model.** Evaluated on TrashNet's own test split (same photographic conditions as the
-  training images); latency on a laptop CPU, not on a microcontroller or single-board computer;
+- **Edge model.** Evaluated on a random split of TrashNet made in this repository (same photographic
+  conditions as the training images, some objects in both parts); latency on a laptop CPU, not on a microcontroller or single-board computer;
   no power measurement.
 - **Scope.** No live data feed, no cloud deployment and no hardware were part of this study.
 

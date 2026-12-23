@@ -82,6 +82,16 @@ def test_committed_models_match_results_and_size_limit():
         assert sum(sum(r) for r in m["confusion"]) == res["test_images"]
         correct = sum(m["confusion"][k][k] for k in range(len(CLASSES)))
         assert m["accuracy"] == pytest.approx(correct / res["test_images"], abs=1e-6)
+    lat = json.loads((ROOT / "results" / "edge_latency.json").read_text(encoding="utf-8"))
+    assert lat["edge_hardware_tested"] is False and set(lat["threads"]) == {"1", "4"}
+    for name in ("fp32", "int8"):      # the latency was measured on the committed models
+        assert lat["models_sha256"][name] == res["models"][name]["sha256"]
+    for r in lat["threads"].values():
+        ratio = [a / b for a, b in zip(r["round_p50_ms"]["fp32"], r["round_p50_ms"]["int8"], strict=True)]
+        assert len(ratio) == lat["rounds"] and r["speedup_median"] == pytest.approx(np.median(ratio), abs=1e-5)
+        assert [r["speedup_min"], r["speedup_max"]] == pytest.approx([min(ratio), max(ratio)], abs=1e-5)
+        for name in ("fp32", "int8"):
+            assert r[f"{name}_p50_ms"] == pytest.approx(np.median(r["round_p50_ms"][name]), abs=1e-5)
     assert res["models"]["int8"]["bytes"] < 0.5 * res["models"]["fp32"]["bytes"]
     # the selection was made on validation data and is recorded: sensitive blocks are exactly those
     # whose solo quantisation lost more than the threshold
