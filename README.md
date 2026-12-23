@@ -1,8 +1,8 @@
 # sg-waste-collection-ai
 
 AI and optimisation for urban waste collection: routing with unloading trips, bin fill-level
-forecasting, a Singapore "collect when needed" simulation, an INT8 waste-image classifier, and a
-SQL KPI pipeline with a static dashboard.
+forecasting, a Singapore "collect when needed" simulation, a mixed-precision INT8 waste-image
+classifier, and a SQL KPI pipeline with a static dashboard.
 
 A personal desk study (November 2026) built from public data and published benchmarks. It is not
 a study by, for, or endorsed by the National Environment Agency (NEA) or any waste collector, and
@@ -14,7 +14,7 @@ nothing here was measured on a real collection fleet.
 - **Routing.** ALNS with unloading trips and a driver break on the ten Kim et al. (2006) instances: best of 3 seeds is +0.3 % from the lowest published value on the five instances below 1,000 stops and +4.2 % on the five larger ones (from -4.9 % to +14.5 % per instance; -14.8 % against the original 2006 results). It is not state of the art.
 - **Forecasting.** On 486 real smart bins, LightGBM has an MAE of 7.0 points of fill level against 8.4 for the best baseline (14-day mean fill rate) and 14.8 for the last value. It finds 62% of the forecast windows that end at least 80 % full; that baseline finds 70%.
 - **Singapore case study (simulation).** For the 203 recycling bins of Bishan's HDB estates, forecast-based collection (with the 14-day mean rate, not LightGBM) changes bin lifts by -39 %, crew hours by -24 %, overflow bin-days by +0.5 % and truck km by +2.4 % against the three-times-a-week schedule (truck km +26 % when depot and unloading point are in town). Under these assumptions collecting when needed saves handling, not distance. The result hangs on the assumed fill rate of 0.20 bin volumes a day: at 0.15 crew hours change by -36 % and overflow by +80 %, at 0.30 by +0.4 % and -43 %.
-- **Edge classifier.** MobileNetV3-Small on TrashNet: 93.5% test accuracy in FP32. Static INT8 quantisation of the whole network collapses to 37.9%; a mixed-precision model (3 sensitive blocks kept in FP32) reaches 92.8% at 6.1 MB -> 1.8 MB. INT8 is slower: p50 1.71 -> 1.86 ms with one thread, 1.29 -> 2.04 ms with four (laptop CPU; no edge device was used).
+- **Edge classifier.** MobileNetV3-Small on TrashNet: 93.5% test accuracy in FP32 (random split made here; some objects appear in both training and test photographs). Static INT8 quantisation of the whole network collapses to 37.9%; a mixed-precision model (3 sensitive blocks kept in FP32) reaches 92.8% at 6.1 MB -> 1.8 MB. INT8 is slower: p50 1.71 -> 1.86 ms with one thread, 1.29 -> 2.04 ms with four (laptop CPU; no edge device was used).
 <!-- END:findings -->
 
 Every number in the generated blocks of this README comes from `results/*.json`
@@ -236,8 +236,8 @@ laden); it scales with distance only and ignores idling, lifting and compaction.
 ![Bins](figures/casestudy_bins_map.png)
 
 **Reading the result.** In this model, collecting when needed saves bin lifts and, except at the
-high fill rate, crew time, but not distance: the trucks still carry the same volume, so the number of trips to the distant unloading
-point barely changes, and the fixed schedule already serves two compact halves of the town while
+high fill rate with the forecast-based rule, crew time, but not distance: the trucks still carry
+the same volume, so the number of trips to the distant unloading point barely changes, and the fixed schedule already serves two compact halves of the town while
 the demand-driven stops are scattered across all of it (with the unloading point in town the
 demand-driven policies drive clearly more). In the base scenario the reactive rule without a
 forecast overflows about twice as often as the fixed schedule, and the forecast-based rule only
@@ -280,7 +280,7 @@ Latency: ONNX Runtime 1.32.0, CPU execution provider, batch 1, median of 10 roun
 The split is random by image, not by object. TrashNet contains repeated photographs (three pairs
 of files are byte-identical, each pair filed under two different classes; one of them has one copy
 in train and one in test), and near-identical shots of the same object lie on both sides of the
-split, so the test accuracy is optimistic for unseen objects.
+split, so the test accuracy is probably optimistic for unseen objects; by how much was not measured.
 
 TrashNet images are clean studio-like photographs; accuracy on items inside a real bin or on a
 conveyor would be lower and was not measured. Quantisation-aware training, which usually fixes

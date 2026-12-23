@@ -220,7 +220,7 @@ def block_findings() -> str:
         f"(truck km {pct(town['km'], 0)} when depot and unloading point are in town). {verdict} "
         f"The result hangs on the assumed fill rate of {rates[1]:.2f} bin volumes a day: at {rates[0]:.2f} crew hours change by {pct(low['work_hours'], 0)} and overflow by {pct(low['overflow_bin_days'], 0)}, "
         f"at {rates[2]:.2f} by {pct(high['work_hours'], 1)} and {pct(high['overflow_bin_days'], 0)}.",
-        f"- **Edge classifier.** MobileNetV3-Small on TrashNet: {fp['accuracy']:.1%} test accuracy in FP32. Static INT8 quantisation of the whole network "
+        f"- **Edge classifier.** MobileNetV3-Small on TrashNet: {fp['accuracy']:.1%} test accuracy in FP32 (random split made here; some objects appear in both training and test photographs). Static INT8 quantisation of the whole network "
         f"collapses to {e['models']['int8_full']['accuracy']:.1%}; a mixed-precision model ({len(e['selection_on_validation']['sensitive_blocks'])} sensitive blocks kept in FP32) reaches {q['accuracy']:.1%} at "
         f"{fp['bytes'] / 1e6:.1f} MB -> {q['bytes'] / 1e6:.1f} MB. {speed_verdict(lat)}: p50 {lat['threads']['1']['fp32_p50_ms']:.2f} -> {lat['threads']['1']['int8_p50_ms']:.2f} ms with one thread, "
         f"{lat['threads']['4']['fp32_p50_ms']:.2f} -> {lat['threads']['4']['int8_p50_ms']:.2f} ms with four (laptop CPU; no edge device was used).",
