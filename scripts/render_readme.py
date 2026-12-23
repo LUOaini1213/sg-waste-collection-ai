@@ -155,6 +155,10 @@ def block_edge() -> str:
         ms = [f"{x[f'{k}_p50_ms']:.2f} ms" if f"{k}_p50_ms" in x else "not re-measured" for x in (l1, l4)]
         out.append(f"| {label[k]} | {m['accuracy']:.1%} | {m['macro_f1']:.3f} | {m['bytes'] / 1e6:.2f} MB | {ms[0]} | {ms[1]} |")
     f, q, full = e["models"]["fp32"], e["models"]["int8"], e["models"]["int8_full"]
+    # quantize_edge_model.py overwrites the unpaired timing, so say this only while the file still shows a speed-up
+    t1, t2 = f["latency_1_thread"]["p50_ms"], q["latency_1_thread"]["p50_ms"]
+    first = (f" The first measurement timed one model after the other and gave {t1:.1f} ms against {t2:.1f} ms with one thread "
+             "(kept in `results/edge_model.json`); that speed-up did not reproduce.") if t1 > t2 and l1["speedup_max"] < 1.0 else ""
     out += ["", f"{e['test_images']} test images; calibration on {e['calibration_images']} training images; every choice below was made on the "
             f"{e['validation_images']} validation images (FP32 validation accuracy {s['fp32']:.1%}).", "",
             "- **Quantising every operator fails.** Validation accuracy "
@@ -169,8 +173,7 @@ def block_edge() -> str:
             f"The two models agree on {e['int8_fp32_prediction_agreement']:.1%} of test images.",
             f"- **{speed_verdict(lat)} on this CPU.** FP32 time divided by INT8 time is {l1['speedup_median']:.2f} with one thread (rounds "
             f"{l1['speedup_min']:.2f}-{l1['speedup_max']:.2f}) and {l4['speedup_median']:.2f} with four ({l4['speedup_min']:.2f}-{l4['speedup_max']:.2f}); below 1 means INT8 is slower. "
-            "The two models alternate, one inference each (`scripts/measure_edge_latency.py`). The first measurement timed one model after the other "
-            f"and gave {f['latency_1_thread']['p50_ms']:.1f} ms against {q['latency_1_thread']['p50_ms']:.1f} ms with one thread (kept in `results/edge_model.json`); that speed-up did not reproduce.",
+            f"The two models alternate, one inference each (`scripts/measure_edge_latency.py`).{first}",
             "", "Per-class recall on test (FP32 / mixed INT8): "
             + ", ".join(f"{c} {f['per_class_recall'][c]:.2f} / {q['per_class_recall'][c]:.2f}" for c in e["classes"]) + ".",
             f"Latency: ONNX Runtime {lat['onnxruntime']}, CPU execution provider, batch 1, median of {lat['rounds']} rounds of {lat['pairs_per_round']} alternating pairs, on {lat['cpu']} "
