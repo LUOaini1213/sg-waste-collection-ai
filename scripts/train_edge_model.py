@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 from wastecollect.edge.config import TrainConfig  # noqa: E402
 from wastecollect.edge.data import list_images, make_split  # noqa: E402
 from wastecollect.edge.report import write_split_table, write_training_report  # noqa: E402
-from wastecollect.edge.train import ROOT as PKG_ROOT, train  # noqa: E402
+from wastecollect.edge.train import train  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -39,7 +39,7 @@ def main(argv=None) -> int:
     cfg = TrainConfig(epochs=args.epochs, batch=args.batch, lr=args.lr, seed=args.seed)
     cfg.require_valid()
 
-    df = make_split(list_images(PKG_ROOT / cfg.img_dir), seed=cfg.seed)
+    df = make_split(list_images(ROOT / cfg.img_dir), seed=cfg.seed)
     write_split_table(df, cfg.split_csv)
 
     record = train(cfg, df, progress=lambda ep, loss, acc: print(

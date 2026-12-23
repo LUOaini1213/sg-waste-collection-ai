@@ -279,19 +279,17 @@ modules: reusable logic lives in `wastecollect/edge/`, scripts are thin CLI entr
 
 | Stage | Module | What it owns |
 |---|---|---|
-| Dataset read & preprocessing | `edge/data.py` | fixed class order, stratified 70/13/17 split, PIL preprocessing that mirrors the torchvision eval transform |
-| Training configuration | `edge/config.py` | frozen `TrainConfig` dataclass: hyper-parameters, augmentation, split, model and reproduction note; one source for the report |
-| Model training & validation | `edge/train.py` | lazy torch imports, `build_model/build_optimizer`, train loop, best-epoch selection, ONNX export; torch is not needed to import it |
-| Evaluation metrics | `edge/evaluate.py` | accuracy, macro F1, per-class recall, top-k, confusion matrix; numpy only |
+| Dataset read & preprocessing | `edge/data.py` | fixed class order, stratified 70/13/17 split, PIL preprocessing that mirrors the torchvision eval transform, macro F1 and confusion matrix |
+| Training configuration | `edge/config.py` | frozen `TrainConfig` dataclass: hyper-parameters, weights, paths; `to_record` is the configuration part of `results/edge_training.json` |
+| Model training & validation | `edge/train.py` | `build_model`, `build_optimizer`, train loop, best-epoch selection, ONNX export; torch is not needed to import it |
+| Evaluation metrics | `edge/evaluate.py` | `summarise`: the metric block of `results/edge_model.json` (accuracy, macro F1, per-class recall, confusion matrix); numpy only |
 | Result persistence | `edge/report.py` | `write_split_table`, `write_training_report`, `write_evaluation_report` via `wastecollect.io` (LF endings, fixed rounding) |
 
 `scripts/train_edge_model.py` now only parses flags, builds `TrainConfig`, writes the split
-and calls `edge.train.train`. `tests/test_edge_train.py` checks the six stages on synthetic
-tables and numpy arrays without downloading images or importing torch. Reproduction:
-`pip install -r requirements-edge.txt`, then `python scripts/fetch_trashnet.py &&
-python scripts/train_edge_model.py && python scripts/quantize_edge_model.py`. Training is
-seeded but not bit-reproducible on a GPU; the committed ONNX files and metrics recomputed
-from them are the reference.
+and calls `edge.train.train`; `scripts/quantize_edge_model.py` takes its metrics from
+`edge/evaluate.py`. `tests/test_edge_train.py` checks these modules on synthetic data. Its two
+training tests need torch: they skip without it and run in the `edge-train` CI job, on random
+images and an untrained network. The commands are under [Reproduce](#reproduce).
 
 ![FP32 vs INT8](figures/edge_fp32_vs_int8.png)
 
@@ -370,7 +368,7 @@ outputs can differ slightly between CPU instruction sets.
 ## Tests
 
 <!-- BEGIN:tests -->
-`python -m pytest -q` collects 71 tests. Mutation testing (`python scripts/mutation_test.py`): 58/58 planted defects killed.
+`python -m pytest -q` collects 85 tests. Mutation testing (`python scripts/mutation_test.py`): 61/61 planted defects killed.
 <!-- END:tests -->
 
 The tests are offline: hand-worked routes (capacity, time windows, unloading, break placement),
@@ -379,11 +377,12 @@ insertion move, MIP optima re-checked and matched, hand-worked forecast metrics 
 a hand-worked toy town for the simulator, hand-computed KPI SQL results, preprocessing and
 metric checks for the classifier, reduced re-runs of parts 1 to 3 compared with committed
 results, and the ONNX models against stored outputs. CI (`.github/workflows/tests.yml`) runs them
-on Ubuntu with Python 3.11.
+on Ubuntu with Python 3.11; a second job installs CPU torch for the two training tests.
 
 Mutation testing plants one defect at a time in the routing checker, the search-side checks,
 the parser, ALNS, the MIP, the forecast preparation and metrics, the simulator, the KPI SQL, the
-image preprocessing and the hashing helper, and requires a test to fail. The first full pass left
+image preprocessing, the edge configuration and metrics, and the hashing helper, and requires a
+test to fail. The first full pass left
 one survivor (a baseline that ignored the forecast horizon was hidden by clipping at 100 % in the
 test data); the test was strengthened and the report in `results/mutation_report.json` is from
 the final code. Mutations are hand-picked, so the score says the tests bite on those defects, not

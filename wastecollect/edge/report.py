@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..io import write_json
+from ..io import write_csv, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,8 +30,6 @@ def write_evaluation_report(record: Mapping[str, Any], path: str | Path | None =
 
 def write_split_table(df, path: str | Path | None = None) -> Path:
     """data/inputs/trashnet_split.csv: file names and labels only, no images committed."""
-    from ..io import write_csv
-
     p = ROOT / (path or "data/inputs/trashnet_split.csv")
     write_csv(p, df[["file", "class", "label", "split"]])
     return p

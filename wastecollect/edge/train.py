@@ -1,8 +1,7 @@
 """Reusable training / validation loops for the TrashNet fine-tune.
 
-Mirrors ``scripts/train_edge_model.py`` exactly (same transforms, model, optimiser,
-scheduler, best-epoch selection and export) but exposes it as functions so that the
-script is a thin CLI entry point, like ``wastecollect.routing`` and ``wastecollect.forecast``.
+Transforms, model, optimiser, schedule, best-epoch selection and ONNX export, as functions;
+``scripts/train_edge_model.py`` is the CLI entry point.
 
 torch / torchvision / PIL are imported inside functions: importing this module in CI
 without ``requirements-edge.txt`` stays cheap and side-effect free.
@@ -46,11 +45,10 @@ def build_transforms(cfg: TrainConfig):
 
 def build_model(cfg: TrainConfig):
     """ImageNet-pretrained MobileNetV3-Small with a fresh six-class classifier head."""
-    import torch
-    from torch import nn
     import torchvision
+    from torch import nn
 
-    weights = getattr(torchvision.models, cfg.weights)
+    weights = torchvision.models.get_weight(cfg.weights)
     model = torchvision.models.mobilenet_v3_small(weights=weights)
     model.classifier[3] = nn.Linear(model.classifier[3].in_features, len(cfg.classes))
     return model
@@ -114,8 +112,7 @@ def train(cfg: TrainConfig, df, *, progress: Callable[[int, float, float], None]
     ``export=False`` for synthetic-data smoke tests that must not overwrite committed ONNX.
     """
     import torch
-
-    from .data import make_split  # noqa: F401 - re-exported for callers importing from train
+    import torchvision
 
     seed_everything(cfg.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -159,22 +156,19 @@ def train(cfg: TrainConfig, df, *, progress: Callable[[int, float, float], None]
     model.load_state_dict(best_state)
     test_acc = evaluate(model, dl_test, device)
     record = cfg.to_record()
-    record["model"] = cfg.model_name  # stable key expected by the existing report
     record.update({
         "best_epoch": best_epoch,
         "best_val_acc": best,
         "test_acc_pytorch": test_acc,
         "train_seconds": train_seconds,
         "device": torch.cuda.get_device_name(0) if device.type == "cuda" else platform.processor(),
-        "versions": {"torch": torch.__version__, "torchvision": __import__("torchvision").__version__,
+        "versions": {"torch": torch.__version__, "torchvision": torchvision.__version__,
                      "python": platform.python_version()},
         "split_counts": df["split"].value_counts().to_dict(),
         "curve": curve,
     })
 
     if export:
-        import torchvision  # noqa: F401 - already imported by build_model
-
         out = ROOT / cfg.model_out
         out.parent.mkdir(parents=True, exist_ok=True)
         model.cpu().eval()

@@ -36,7 +36,9 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from wastecollect.edge.data import CLASSES, confusion, macro_f1, preprocess  # noqa: E402
+from wastecollect.edge.data import CLASSES, preprocess  # noqa: E402
+from wastecollect.edge.evaluate import summarise  # noqa: E402
+from wastecollect.edge.report import write_evaluation_report  # noqa: E402
 from wastecollect.io import write_json  # noqa: E402
 
 IMG = ROOT / "data" / "external" / "trashnet" / "dataset-resized"
@@ -154,9 +156,7 @@ def evaluate(path: Path, X, y, committed: bool) -> dict:
     p = predict(s1, X).argmax(1)
     return {
         "file": f"models/{path.name}" if committed else None, "bytes": path.stat().st_size, "sha256": sha256(path),
-        "accuracy": float((p == y).mean()), "macro_f1": macro_f1(y, p),
-        "per_class_recall": {c: float(((p == k) & (y == k)).sum() / max((y == k).sum(), 1)) for k, c in enumerate(CLASSES)},
-        "confusion": confusion(y, p),
+        **summarise(y, p),
         "latency_1_thread": latency(s1, X),
         "latency_4_threads": latency(session(path, 4), X),
     }, p
@@ -209,7 +209,7 @@ def main() -> int:
     res["models"]["int8_full"]["description"] = f"every supported operator in INT8, {best_full} calibration (not committed)"
     res["int8_fp32_prediction_agreement"] = float((preds["fp32"] == preds["int8"]).mean())
     res["size_ratio_int8_over_fp32"] = res["models"]["int8"]["bytes"] / res["models"]["fp32"]["bytes"]
-    write_json(ROOT / "results" / "edge_model.json", res)
+    write_evaluation_report(res)
     # reference outputs on fixed synthetic inputs (for a replay test that needs no images)
     Z = np.random.default_rng(2026).standard_normal((4, 3, 224, 224)).astype(np.float32)
     ref = {"seed": 2026, "shape": [4, 3, 224, 224]}

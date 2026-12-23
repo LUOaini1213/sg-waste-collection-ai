@@ -30,6 +30,7 @@ RC, RR, RI, RA, RM = ("wastecollect/routing/checker.py", "wastecollect/routing/r
 FB, CS, SQL, ED, IO = ("wastecollect/forecast/backtest.py", "wastecollect/casestudy/sim.py",
                        "wastecollect/pipeline/kpi.sql", "wastecollect/edge/data.py", "wastecollect/io.py")
 EDGE_FAST = "tests/test_edge.py::test_preprocess_constant_colour_and_geometry tests/test_edge.py::test_macro_f1_and_confusion_hand_worked tests/test_edge.py::test_split_is_stratified_disjoint_and_deterministic"
+EC, EE, ET = "wastecollect/edge/config.py", "wastecollect/edge/evaluate.py", "tests/test_edge_train.py"
 
 # (file, old, new, tests, what the defect is)
 MUTATIONS = [
@@ -91,6 +92,9 @@ MUTATIONS = [
     (ED, "f1.append(2 * tp / (2 * tp + fp + fn) if tp + fp + fn else 0.0)", "f1.append(tp / (tp + fp + fn) if tp + fp + fn else 0.0)", EDGE_FAST, "edge: Jaccard index reported as F1"),
     (ED, "n_tr = int(round(FRACTIONS[0] * len(sub)))", "n_tr = int(round(FRACTIONS[1] * len(sub)))", EDGE_FAST, "edge: training share swapped with the validation share"),
     (IO, ".replace(b\"\\r\\n\", b\"\\n\")", "", "tests/test_repo.py::test_sha256_lf_ignores_crlf", "io: CRLF not normalised before hashing"),
+    (EC, '"augmentation": self.augmentation, **', '"augmentation": self.augmentation, "val_batch": self.val_batch, **', ET, "edge: extra key in the training report"),
+    (EC, "{_sci(self.weight_decay)}", "1e-4", ET, "edge: optimiser description ignores the configured weight decay"),
+    (EE, "denom = m.sum(axis=1)", "denom = m.sum(axis=0)", ET, "edge: precision reported as recall"),
 ]
 CONTROL = (RC, "TOL = 1e-6", "TOL = 1e-6  # control: comment only", R, "control (must pass)")
 COPY = ("wastecollect", "tests", "scripts", "data/inputs", "results", "models", "dashboard", "pyproject.toml", "README.md",

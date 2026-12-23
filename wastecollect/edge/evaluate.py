@@ -1,8 +1,8 @@
 """Evaluation helpers for the edge classifier, kept torch-free and ONNX-friendly.
 
-``data.py`` already provides macro_f1 and confusion; this module adds the two views
-reported in README section 4 (per-class recall and top-k accuracy) and a single
-``summarise`` entry point used by both the training report and the quantisation script.
+``data.py`` provides macro_f1 and confusion. ``summarise`` combines them with accuracy and
+per-class recall into the metric block of results/edge_model.json and is what
+scripts/quantize_edge_model.py reports. ``topk_accuracy`` is a helper; no top-k figure is reported.
 
 All functions accept plain numpy arrays / Python lists so they can be tested without
 torch, without the TrashNet images and without an edge device.
@@ -26,7 +26,7 @@ def per_class_recall(y_true: Sequence[int], y_pred: Sequence[int],
 
 
 def topk_accuracy(logits: np.ndarray, y_true: Sequence[int], k: int = 3) -> float:
-    """Top-k accuracy from (n, classes) logits; uses stable argpartition, no softmax needed."""
+    """Top-k accuracy from (n, classes) logits; logits are enough, no softmax needed."""
     z = np.asarray(logits)
     y = np.asarray(list(y_true), dtype=np.int64)
     if z.ndim != 2 or z.shape[0] != len(y) or not 1 <= k <= z.shape[1]:
@@ -37,7 +37,7 @@ def topk_accuracy(logits: np.ndarray, y_true: Sequence[int], k: int = 3) -> floa
 
 def summarise(y_true: Sequence[int], y_pred: Sequence[int],
               n_classes: int = len(CLASSES)) -> dict[str, object]:
-    """The three reported metrics plus their raw confusion matrix, from predictions only."""
+    """Accuracy, macro F1, per-class recall and the confusion matrix, from predictions only."""
     y = list(y_true)
     p = list(y_pred)
     correct = sum(int(a == b) for a, b in zip(y, p))
